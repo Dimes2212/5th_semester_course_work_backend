@@ -15,6 +15,9 @@ func writeAuthError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrInvalidCredentials):
 		apihelper.WriteError(w, http.StatusUnauthorized, "invalid_credentials")
 
+	case errors.Is(err, ErrAccountBlocked):
+		apihelper.WriteError(w, http.StatusForbidden, "account_blocked")
+
 	case errors.Is(err, ErrInvalidRefreshToken):
 		apihelper.WriteError(w, http.StatusUnauthorized, "invalid_refresh_token")
 

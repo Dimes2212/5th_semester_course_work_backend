@@ -16,6 +16,7 @@ var (
 
 	// Вход
 	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrAccountBlocked     = errors.New("account blocked")
 
 	// Refresh-токен
 	ErrRefreshTokenRequired = errors.New("refresh token is required")
