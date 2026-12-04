@@ -78,7 +78,7 @@ Backend Android-приложения CampusLost — сервиса потеря�
 - Пароль и его подтверждение никогда не сохраняются в исходном виде.
 - В PostgreSQL хранится bcrypt-хэш пароля.
 - Каждый пользователь имеет роль `user` или `admin`; публичная регистрация всегда создаёт роль `user`.
-- Администратор предсоздаётся миграцией; публичного API создания администратора или изменения роли нет.
+- Администратор создаётся локальной командой `admin-set`. Публичная регистрация всегда создаёт обычного пользователя.
 - Access-токен имеет короткий срок жизни и не хранится в БД.
 - Refresh-токен является криптографически случайной строкой.
 - В БД хранится только SHA-256-хэш refresh-токена.
@@ -702,40 +702,21 @@ GET /health
 
 ## 8. Конфигурация
 
-Планируемые переменные окружения API:
+Скопируйте `.env.example` в `.env` и задайте пароль PostgreSQL, JWT-секрет и настройки Backblaze B2. Compose подключает API и миграции по внутреннему адресу `postgres:5432`. `DATABASE_URL`, `HTTP_ADDRESS` и TLS-файлы можно задать для прямого запуска Go.
 
-```dotenv
-APP_ENV=local
-HTTP_ADDRESS=:8080
-TLS_CERT_FILE=
-TLS_KEY_FILE=
-DATABASE_URL=postgres://campuslost:campuslost@localhost:5436/campuslost?sslmode=disable
-JWT_SECRET=replace-with-long-random-secret
-JWT_ISSUER=campuslost
-ACCESS_TOKEN_TTL=15m
-REFRESH_TOKEN_TTL=720h
+## 9. Развёртывание и локальная разработка
 
-S3_ENDPOINT=s3.<region>.backblazeb2.com
-S3_REGION=<region>
-S3_BUCKET=<bucket-name>
-S3_ACCESS_KEY_ID=
-S3_SECRET_ACCESS_KEY=
-S3_USE_SSL=true
+Для Windows с Docker Desktop выполните из корня проекта:
+
+```powershell
+docker compose up -d --build
+docker compose ps -a
+curl.exe --fail http://127.0.0.1:8080/health
 ```
 
-Требования:
+Compose запускает PostgreSQL, применяет миграции и поднимает API на loopback. Установка WSL 2, создание администратора, перенос базы, Tuna и автозапуск описаны в [DEPLOYMENT.md](DEPLOYMENT.md).
 
-- обязательные переменные проверяются при запуске;
-- приложение завершается с понятной ошибкой при некорректной конфигурации;
-- секреты не коммитятся;
-- `.env` игнорируется Git;
-- `.env.example` содержит только безопасные локальные значения и имена переменных.
-- в `APP_ENV=production` приложение не запускается без `DATABASE_URL` и `JWT_SECRET`;
-- если заданы `TLS_CERT_FILE` и `TLS_KEY_FILE`, сервер запускает HTTPS напрямую; иначе TLS завершается на доверенном reverse proxy.
-
-## 9. Локальный запуск PostgreSQL
-
-Требования: Docker и Docker Compose.
+Для разработки с локальным Go можно запустить только базу и миграции. Makefile подключает `compose.local.yaml`, который публикует PostgreSQL на `127.0.0.1`:
 
 ```bash
 make db-up
@@ -769,7 +750,7 @@ make db-down
 Локальная строка подключения с хоста:
 
 ```text
-postgres://campuslost:campuslost@localhost:5436/campuslost?sslmode=disable
+postgres://campuslost:YOUR_URL_ENCODED_PASSWORD@localhost:5436/campuslost?sslmode=disable
 ```
 
 Внутри Docker-сети PostgreSQL доступен как `postgres:5432`.
@@ -780,7 +761,7 @@ postgres://campuslost:campuslost@localhost:5436/campuslost?sslmode=disable
 make migrate-down
 ```
 
-Команда отката изменяет схему и может удалить данные. Её следует выполнять осознанно.
+Откат может удалить данные. Откат миграции 6 не возвращает известный пароль администратора.
 
 Создать локальную резервную копию в формате `pg_dump --format=custom`:
 
@@ -791,7 +772,7 @@ make db-backup
 Файлы сохраняются в игнорируемом каталоге `backups/`. Восстановление выполняется явно:
 
 ```bash
-make db-restore BACKUP_FILE=backups/campuslost_YYYYMMDD_HHMMSS.dump
+make db-restore BACKUP_FILE=backups/campuslost_YYYYMMDD_HHMMSS.dump CONFIRM_RESTORE=yes
 ```
 
 Команда восстановления перезаписывает объекты текущей базы и должна запускаться осознанно.
@@ -946,7 +927,7 @@ make db-restore BACKUP_FILE=backups/campuslost_YYYYMMDD_HHMMSS.dump
     - `go vet`;
     - `go test ./...`.
 
-WebSocket и административные маршруты реализованы. Production deployment и Android push-уведомления остаются отдельными этапами.
+WebSocket и административные маршруты реализованы. Развёртывание через Docker Compose описано в [DEPLOYMENT.md](DEPLOYMENT.md). Android push-уведомления остаются отдельным этапом.
 
 ## 14. Критерии готовности endpoint
 

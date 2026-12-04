@@ -79,15 +79,14 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (AuthResult, erro
 	if err != nil {
 		return AuthResult{}, fmt.Errorf("find user by email: %w", err)
 	}
-	if foundUser.BlockedAt != nil {
-		return AuthResult{}, ErrAccountBlocked
-	}
-
 	if err := bcrypt.CompareHashAndPassword(
 		[]byte(foundUser.PasswordHash),
 		[]byte(input.Password),
 	); err != nil {
 		return AuthResult{}, ErrInvalidCredentials
+	}
+	if foundUser.BlockedAt != nil {
+		return AuthResult{}, ErrAccountBlocked
 	}
 
 	return s.issueTokens(ctx, foundUser, input.DeviceName)

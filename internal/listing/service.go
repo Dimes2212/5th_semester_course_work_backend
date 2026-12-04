@@ -224,12 +224,25 @@ func (s *Service) AddListingPhoto(ctx context.Context, listingID string, authorI
 		return AddListingPhotoResult{}, err
 	}
 
+	currentListing, err := s.repository.FindListingByID(ctx, listingID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AddListingPhotoResult{}, ErrListingNotFound
+	}
+	if err != nil {
+		return AddListingPhotoResult{}, fmt.Errorf("check listing photo owner: %w", err)
+	}
+	if currentListing.AuthorID != authorID || currentListing.Status != ListingStatusActive {
+		return AddListingPhotoResult{}, ErrListingNotFound
+	}
+
 	storageKey, err := generateListingPhotoStorageKey(listingID, input.ContentType)
 	if err != nil {
 		return AddListingPhotoResult{}, err
 	}
 
-	err = s.storage.Upload(ctx, storageKey, input.File, input.Size, input.ContentType)
+	uploadCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	err = s.storage.Upload(uploadCtx, storageKey, input.File, input.Size, input.ContentType)
+	cancel()
 	if err != nil {
 		return AddListingPhotoResult{}, fmt.Errorf(
 			"upload listing photo: %w",

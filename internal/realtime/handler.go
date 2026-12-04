@@ -12,6 +12,7 @@ import (
 )
 
 const websocketWriteTimeout = 5 * time.Second
+const websocketPingInterval = 25 * time.Second
 
 type Handler struct {
 	hub *Hub
@@ -30,17 +31,22 @@ func (h *Handler) Connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	client := NewClient(currentUser.UserID)
+	if !h.hub.Register(client) {
+		apihelper.WriteError(w, http.StatusServiceUnavailable, "service_unavailable")
+		return
+	}
+	defer h.hub.Unregister(client)
+
 	connection, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
 	}
 	defer connection.CloseNow()
 
-	client := NewClient(currentUser.UserID)
-	h.hub.Register(client)
-	defer h.hub.Unregister(client)
-
 	connectionContext := connection.CloseRead(r.Context())
+	pingTicker := time.NewTicker(websocketPingInterval)
+	defer pingTicker.Stop()
 
 	for {
 		select {
@@ -52,6 +58,14 @@ func (h *Handler) Connect(w http.ResponseWriter, r *http.Request) {
 				"server shutting down",
 			)
 			return
+
+		case <-pingTicker.C:
+			pingContext, cancel := context.WithTimeout(connectionContext, websocketWriteTimeout)
+			err := connection.Ping(pingContext)
+			cancel()
+			if err != nil {
+				return
+			}
 
 		case event := <-client.send:
 			writeContext, cancel := context.WithTimeout(connectionContext, websocketWriteTimeout)

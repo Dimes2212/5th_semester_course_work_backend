@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+.vscode
+.idea
+.DS_Store
+backups
+**/*.dump
+**/*.pem
+**/*.key
+mermaid-diagram.png
+uploads
+seeds

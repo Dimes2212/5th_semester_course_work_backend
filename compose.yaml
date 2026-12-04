@@ -1,30 +1,78 @@
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:18.6-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-campuslost}
       POSTGRES_USER: ${POSTGRES_USER:-campuslost}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-campuslost}
-    ports:
-      - "${POSTGRES_PORT:-5436}:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-campuslost} -d ${POSTGRES_DB:-campuslost}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 2s
       timeout: 3s
-      retries: 15
+      retries: 25
     restart: unless-stopped
+    logging: *logging
 
   migrate:
-    image: migrate/migrate:v4.18.3
-    profiles: ["tools"]
+    build:
+      context: .
+      target: migrations
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      PGUSER: ${POSTGRES_USER:-campuslost}
+      PGDATABASE: ${POSTGRES_DB:-campuslost}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     depends_on:
       postgres:
         condition: service_healthy
-    volumes:
-      - ./migrations:/migrations:ro
-    entrypoint: ["migrate"]
+    restart: "no"
+    logging: *logging
+
+  backend:
+    build: .
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      HTTP_ADDRESS: ":8080"
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-campuslost}
+      PGDATABASE: ${POSTGRES_DB:-campuslost}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGSSLMODE: disable
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_ISSUER: ${JWT_ISSUER:-campuslost}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-720h}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_USE_SSL: ${S3_USE_SSL:-true}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+      start_period: 15s
+    stop_grace_period: 20s
+    restart: unless-stopped
+    logging: *logging
 
 volumes:
   postgres_data:

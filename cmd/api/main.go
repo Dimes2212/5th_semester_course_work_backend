@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,33 +40,61 @@ func main() {
 		appEnvironment = "local"
 	}
 
-	//бд
+	production := appEnvironment == "production"
 	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		if appEnvironment == "production" {
-			log.Fatal("DATABASE_URL is required in production")
-		}
+	if databaseURL == "" && os.Getenv("PGHOST") == "" && !production {
 		databaseURL = "postgres://campuslost:campuslost@localhost:5436/campuslost?sslmode=disable"
 	}
 
-	db, err := pgxpool.New(ctx, databaseURL)
+	dbConfig, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
-		log.Fatalf("create PostgreSQL pool: %v", err)
+		log.Fatal("invalid PostgreSQL connection configuration")
+	}
+	if production && !validProductionSecret(dbConfig.ConnConfig.Password, 20) {
+		log.Fatal("production requires a unique PostgreSQL password of at least 20 bytes")
+	}
+	db, err := pgxpool.NewWithConfig(ctx, dbConfig)
+	if err != nil {
+		log.Fatal("could not create PostgreSQL pool")
 	}
 	defer db.Close()
 
-	if err := db.Ping(ctx); err != nil {
-		log.Fatalf("connect to PostgreSQL: %v", err)
+	pingCtx, cancelPing := context.WithTimeout(ctx, 10*time.Second)
+	err = db.Ping(pingCtx)
+	cancelPing()
+	if err != nil {
+		log.Fatal("could not connect to PostgreSQL; check host, database and credentials")
 	}
 
 	log.Println("connected to PostgreSQL")
+
+	if len(os.Args) > 1 {
+		if os.Args[1] != "admin-set" {
+			log.Fatal("unknown command")
+		}
+		if err := provisionAdmin(ctx, db, os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if production && !validProductionSecret(jwtSecret, 32) {
+		log.Fatal("production requires a unique JWT_SECRET of at least 32 bytes")
+	}
+	if jwtSecret == "" {
+		jwtSecret = "local-development-secret-change-me-1234567890"
+	}
 
 	// настройка s3
 	s3UseSSL, err := strconv.ParseBool(
 		os.Getenv("S3_USE_SSL"),
 	)
 	if err != nil {
-		log.Fatalf("parse S3_USE_SSL: %v", err)
+		log.Fatal("S3_USE_SSL must be true or false")
+	}
+	if production && (!s3UseSSL || os.Getenv("S3_ACCESS_KEY_ID") == "" || os.Getenv("S3_SECRET_ACCESS_KEY") == "") {
+		log.Fatal("production requires S3 credentials and S3_USE_SSL=true")
 	}
 
 	objectStorage, err := s3.NewClient(s3.Config{
@@ -77,7 +106,7 @@ func main() {
 		UseSSL:          s3UseSSL,
 	})
 	if err != nil {
-		log.Fatalf("create S3 client: %v", err)
+		log.Fatal("could not create S3 client; check endpoint configuration")
 	}
 
 	storageCheckCtx, cancelStorageCheck := context.WithTimeout(ctx, 10*time.Second)
@@ -86,18 +115,10 @@ func main() {
 	cancelStorageCheck()
 
 	if err != nil {
-		log.Fatalf("connect to S3 bucket: %v", err)
+		log.Fatal("could not connect to S3 bucket; check endpoint, credentials and permissions")
 	}
 
 	log.Println("connected to S3 bucket")
-	// настройка секреток
-	jwtSecret := os.Getenv("JWT_SECRET")
-	if jwtSecret == "" {
-		if appEnvironment == "production" {
-			log.Fatal("JWT_SECRET is required in production")
-		}
-		jwtSecret = "local-development-secret-change-me-1234567890"
-	}
 
 	jwtIssuer := os.Getenv("JWT_ISSUER")
 	if jwtIssuer == "" {
@@ -247,8 +268,8 @@ func main() {
 		Addr:              httpAddress,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		ReadTimeout:       20 * time.Second,
+		WriteTimeout:      75 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -276,14 +297,16 @@ func main() {
 		}
 	}()
 
+	var serveErr error
 	select {
 	case err := <-serverErrors:
 		log.Printf("run HTTP server: %v", err)
+		serveErr = err
 	case <-ctx.Done():
 		log.Println("shutdown signal received")
 	}
 
-	realtimeHub.Close()
+	websocketsClosed := realtimeHub.Close()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -294,7 +317,21 @@ func main() {
 			err,
 		)
 	}
+	select {
+	case <-websocketsClosed:
+	case <-shutdownCtx.Done():
+		log.Print("WebSocket shutdown deadline reached")
+	}
+	if serveErr != nil {
+		os.Exit(1)
+	}
+}
 
+func validProductionSecret(value string, minLength int) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	return len(value) >= minLength &&
+		!strings.HasPrefix(value, "local-development-") &&
+		!strings.HasPrefix(value, "replace-")
 }
 
 func durationFromEnvironment(name string, fallback time.Duration) time.Duration {
@@ -304,8 +341,8 @@ func durationFromEnvironment(name string, fallback time.Duration) time.Duration 
 	}
 
 	duration, err := time.ParseDuration(value)
-	if err != nil {
-		log.Fatalf("parse %s: %v", name, err)
+	if err != nil || duration <= 0 {
+		log.Fatalf("%s must be a positive Go duration", name)
 	}
 
 	return duration
