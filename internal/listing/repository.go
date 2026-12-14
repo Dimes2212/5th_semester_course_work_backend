@@ -37,7 +37,10 @@ func (r *Repository) CreateListing(
 			description,
 			event_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		SELECT id, $2, $3, $4, $5, $6, $7, $8
+		FROM users
+		WHERE id = $1 AND deleted_at IS NULL
+		FOR SHARE
 		RETURNING
 			id,
 			author_id,
@@ -394,6 +397,22 @@ func (r *Repository) ResolveListing(ctx context.Context, listingID string, autho
 		&resolvedListing.DeletedAt,
 	)
 	return resolvedListing, err
+}
+
+func (r *Repository) ReportListing(ctx context.Context, listingID string) error {
+	result, err := r.db.Exec(ctx, `
+		UPDATE listings
+		SET reported = TRUE
+		WHERE id = $1 AND deleted_at IS NULL
+	`, listingID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+
+	return nil
 }
 
 func (r *Repository) DeleteListing(ctx context.Context, listingID string, authorID string) (Listing, error) {

@@ -184,9 +184,10 @@ paths:
     delete:
       tags: [Profile]
       summary: Удалить свой аккаунт
+      description: Тело запроса не требуется. После успеха access-токен перестаёт работать на защищённых маршрутах.
       security: [{ bearerAuth: [] }]
       responses:
-        "204": { description: Аккаунт удалён, refresh-сессии отозваны }
+        "204": { description: Аккаунт и объявления скрыты, диалоги и сообщения удалены, refresh-сессии отозваны }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /api/v1/me/listings:
@@ -298,6 +299,20 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Listing" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/listings/{listingID}/report:
+    post:
+      tags: [Listings]
+      summary: Пожаловаться на объявление
+      description: Устанавливает флаг жалобы у неудалённого объявления. Повторный запрос возвращает тот же результат. Флаг доступен в списке объявлений администратора.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ListingID"
+      responses:
+        "204": { description: Жалоба принята }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -507,7 +522,7 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/AdminListing" }
+                items: { $ref: "#/components/schemas/AdminListingListItem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
@@ -729,6 +744,13 @@ components:
         - type: object
           properties:
             deleted_at: { type: string, format: date-time, nullable: true }
+    AdminListingListItem:
+      allOf:
+        - $ref: "#/components/schemas/AdminListing"
+        - type: object
+          required: [reported]
+          properties:
+            reported: { type: boolean, description: На объявление поступила жалоба }
     ListingFeed:
       type: object
       required: [items, has_more]

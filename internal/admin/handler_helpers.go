@@ -59,11 +59,14 @@ func makeListingResponse(currentListing listing.Listing) listingResponse {
 	}
 }
 
-func makeListingResponses(listings []listing.Listing) []listingResponse {
-	responses := make([]listingResponse, 0, len(listings))
+func makeListingResponses(listings []listing.Listing) []listingListItemResponse {
+	responses := make([]listingListItemResponse, 0, len(listings))
 
 	for _, currentListing := range listings {
-		responses = append(responses, makeListingResponse(currentListing))
+		responses = append(responses, listingListItemResponse{
+			listingResponse: makeListingResponse(currentListing),
+			Reported:        currentListing.Reported,
+		})
 	}
 
 	return responses

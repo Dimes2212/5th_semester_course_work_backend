@@ -151,7 +151,8 @@ func (r *Repository) FindAllListings(ctx context.Context) ([]listing.Listing, er
 			resolved_at,
 			created_at,
 			updated_at,
-			deleted_at
+			deleted_at,
+			reported
 		FROM listings
 		ORDER BY created_at DESC, id DESC
 	`)
@@ -179,6 +180,7 @@ func (r *Repository) FindAllListings(ctx context.Context) ([]listing.Listing, er
 			&currentListing.CreatedAt,
 			&currentListing.UpdatedAt,
 			&currentListing.DeletedAt,
+			&currentListing.Reported,
 		); err != nil {
 			return []listing.Listing{}, err
 		}
@@ -246,10 +248,18 @@ func (r *Repository) RestoreListingByID(ctx context.Context, listingID string) (
 	var restoredListing listing.Listing
 
 	err := r.db.QueryRow(ctx, `
+		WITH active_author AS (
+			SELECT author.id
+			FROM listings
+			JOIN users AS author ON author.id = listings.author_id
+			WHERE listings.id = $1 AND author.deleted_at IS NULL
+			FOR SHARE OF author
+		)
 		UPDATE listings
 		SET deleted_at = NULL,
 			updated_at = now()
 		WHERE id = $1
+		  AND author_id = (SELECT id FROM active_author)
 		RETURNING
 			id,
 			author_id,

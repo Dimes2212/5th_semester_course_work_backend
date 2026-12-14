@@ -36,6 +36,7 @@ type Listing struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	DeletedAt          *time.Time
+	Reported           bool
 	Photos             []ListingPhoto
 }
 

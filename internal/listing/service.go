@@ -196,6 +196,21 @@ func (s *Service) ResolveListing(ctx context.Context, listingID string, authorID
 
 }
 
+func (s *Service) ReportListing(ctx context.Context, listingID string) error {
+	if !isValidListingID(listingID) {
+		return ErrInvalidListingID
+	}
+
+	err := s.repository.ReportListing(ctx, listingID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrListingNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("report listing: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) DeleteListing(ctx context.Context, listingID string, authorID string) (Listing, error) {
 	if !isValidListingID(listingID) {
 		return Listing{}, ErrInvalidListingID

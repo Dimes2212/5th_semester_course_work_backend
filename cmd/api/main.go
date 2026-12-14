@@ -223,6 +223,7 @@ func main() {
 		router.Post("/api/v1/listings", listingHandler.CreateListing)
 		router.Put("/api/v1/listings/{listingID}", listingHandler.UpdateListing)
 		router.Post("/api/v1/listings/{listingID}/resolve", listingHandler.ResolveListing)
+		router.Post("/api/v1/listings/{listingID}/report", listingHandler.ReportListing)
 		router.Delete("/api/v1/listings/{listingID}", listingHandler.DeleteListing)
 		router.Get("/api/v1/me/listings", listingHandler.GetMyListings)
 		router.Post("/api/v1/listings/{listingID}/photos", listingHandler.AddListingPhoto)

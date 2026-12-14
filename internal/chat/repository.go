@@ -28,6 +28,18 @@ func (r *Repository) CreateOrGetConversation(
 	}
 	defer tx.Rollback(ctx)
 
+	initiator, err := tx.Exec(ctx, `
+		SELECT id FROM users
+		WHERE id = $1 AND deleted_at IS NULL
+		FOR SHARE
+	`, initiatorID)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if initiator.RowsAffected() == 0 {
+		return Conversation{}, pgx.ErrNoRows
+	}
+
 	var currentListing listing.Listing
 
 	err = tx.QueryRow(ctx, `
@@ -334,6 +346,7 @@ func (r *Repository) CreateMessage(ctx context.Context, conversationID string, s
 			  conversation.initiator_id = $2
 			  OR listing.author_id = $2
 		  )
+		FOR NO KEY UPDATE OF conversation
 	`, conversationID, senderID).Scan(&initiatorID, &listingAuthorID)
 
 	if err != nil {

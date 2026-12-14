@@ -184,6 +184,15 @@ func (h *Handler) ResolveListing(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
+func (h *Handler) ReportListing(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.ReportListing(r.Context(), chi.URLParam(r, "listingID")); err != nil {
+		writeListingError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) DeleteListing(w http.ResponseWriter, r *http.Request) {
 	listingID := chi.URLParam(r, "listingID")
 

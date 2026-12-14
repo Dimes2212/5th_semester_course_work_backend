@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -106,6 +107,27 @@ func (r *Repository) DeleteByID(ctx context.Context, userID string) error {
 
 	if result.RowsAffected() == 0 {
 		return pgx.ErrNoRows
+	}
+
+	_, err = tx.Exec(ctx, `
+		UPDATE listings
+		SET deleted_at = now(),
+		    updated_at = now()
+		WHERE author_id = $1
+		  AND deleted_at IS NULL
+	`, userID)
+	if err != nil {
+		return fmt.Errorf("hide deleted user's listings: %w", err)
+	}
+
+	// Messages are deleted by the conversations foreign key.
+	_, err = tx.Exec(ctx, `
+		DELETE FROM conversations
+		WHERE initiator_id = $1
+		   OR listing_id IN (SELECT id FROM listings WHERE author_id = $1)
+	`, userID)
+	if err != nil {
+		return fmt.Errorf("delete user's conversations: %w", err)
 	}
 
 	_, err = tx.Exec(ctx, `

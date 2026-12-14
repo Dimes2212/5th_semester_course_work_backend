@@ -48,6 +48,11 @@ type listingResponse struct {
 	Photos             []listingPhotoResponse `json:"photos"`
 }
 
+type listingListItemResponse struct {
+	listingResponse
+	Reported bool `json:"reported"`
+}
+
 type listingPhotoResponse struct {
 	ID       string `json:"id"`
 	URL      string `json:"url"`
