@@ -9,6 +9,13 @@ import (
 
 func writeAuthError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ErrConsentRequired):
+		apihelper.WriteError(w, http.StatusBadRequest, "consent_required")
+	case errors.Is(err, ErrConsentVersionMismatch):
+		apihelper.WriteError(w, http.StatusConflict, "consent_version_mismatch")
+	case errors.Is(err, ErrLegalUnavailable):
+		apihelper.WriteError(w, http.StatusServiceUnavailable, "legal_unavailable")
+
 	case errors.Is(err, ErrEmailAlreadyExists):
 		apihelper.WriteError(w, http.StatusConflict, "email_already_exists")
 

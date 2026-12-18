@@ -29,6 +29,27 @@ type userResponse struct {
 	BlockedAt *time.Time `json:"blocked_at"`
 }
 
+type ModerationReport struct {
+	ID             string  `json:"id"`
+	Kind           string  `json:"kind"`
+	Reason         string  `json:"reason"`
+	Excerpt        *string `json:"excerpt"`
+	TargetUserID   string  `json:"target_user_id"`
+	TargetUserName *string `json:"target_user_name"`
+}
+
+type ReportAction string
+
+const (
+	DismissReport         ReportAction = "dismiss"
+	RemoveReportedMessage ReportAction = "remove_message"
+	BlockReportedUser     ReportAction = "block_user"
+)
+
+type resolveReportRequest struct {
+	Action ReportAction `json:"action"`
+}
+
 type listingResponse struct {
 	ID                 string                 `json:"id"`
 	AuthorID           string                 `json:"author_id"`

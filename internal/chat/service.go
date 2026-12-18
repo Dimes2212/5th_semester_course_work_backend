@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/Dimes2212/5th_semester_course_work_backend/internal/realtime"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +18,45 @@ type EventPublisher interface {
 type Service struct {
 	repository *Repository
 	publisher  EventPublisher
+}
+
+func (s *Service) GetSafety(ctx context.Context, conversationID, userID string) (Safety, error) {
+	if !isValidUUID(conversationID) {
+		return Safety{}, ErrConversationNotFound
+	}
+	safety, err := s.repository.GetSafety(ctx, conversationID, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Safety{}, ErrConversationNotFound
+	}
+	return safety, err
+}
+
+func (s *Service) SetBlock(ctx context.Context, conversationID, userID string, blocked bool) (Safety, error) {
+	if !isValidUUID(conversationID) {
+		return Safety{}, ErrConversationNotFound
+	}
+	safety, err := s.repository.SetBlock(ctx, conversationID, userID, blocked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Safety{}, ErrConversationNotFound
+	}
+	return safety, err
+}
+
+func (s *Service) ReportConversation(ctx context.Context, conversationID, userID string, messageID *string, reason string) error {
+	if !isValidUUID(conversationID) {
+		return ErrConversationNotFound
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" || strings.ContainsRune(reason, 0) || utf8.RuneCountInString(reason) > 500 ||
+		(messageID != nil && !isValidUUID(*messageID)) {
+		return ErrInvalidReport
+	}
+
+	err := s.repository.CreateReport(ctx, conversationID, userID, messageID, reason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConversationNotFound
+	}
+	return err
 }
 
 func NewService(repository *Repository, publisher EventPublisher) *Service {

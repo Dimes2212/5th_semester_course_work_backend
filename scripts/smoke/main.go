@@ -56,6 +56,12 @@ func (c client) run() error {
 	if err := c.call("GET", "/health", "", "", nil, 200, nil); err != nil {
 		return err
 	}
+	var documents struct {
+		ConsentVersion string `json:"consent_version"`
+	}
+	if err := c.call("GET", "/api/v1/legal", "", "", nil, 200, &documents); err != nil {
+		return err
+	}
 	var categories, locations []struct{ ID int }
 	if err := c.call("GET", "/api/v1/categories", "", "", nil, 200, &categories); err != nil {
 		return err
@@ -67,15 +73,15 @@ func (c client) run() error {
 		return fmt.Errorf("lookup data is empty")
 	}
 
-	author, err := c.register("author")
+	author, err := c.register("author", documents.ConsentVersion)
 	if err != nil {
 		return err
 	}
-	participant, err := c.register("participant")
+	participant, err := c.register("participant", documents.ConsentVersion)
 	if err != nil {
 		return err
 	}
-	outsider, err := c.register("outsider")
+	outsider, err := c.register("outsider", documents.ConsentVersion)
 	if err != nil {
 		return err
 	}
@@ -122,7 +128,7 @@ func (c client) run() error {
 	return nil
 }
 
-func (c client) register(role string) (string, error) {
+func (c client) register(role, consentVersion string) (string, error) {
 	email := "smoke-" + strings.ToLower(rand.Text()) + "@example.com"
 	password := rand.Text()
 	var response struct {
@@ -133,6 +139,7 @@ func (c client) register(role string) (string, error) {
 	err := c.postJSON("/api/v1/auth/register", "", map[string]string{
 		"full_name": "Smoke " + role, "email": email,
 		"password": password, "password_confirmation": password,
+		"consent_version": consentVersion,
 	}, 201, nil)
 	if err != nil {
 		return "", err

@@ -21,6 +21,13 @@ func parseBlockedQuery(r *http.Request) (bool, error) {
 
 func writeAdminError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ErrReportNotFound):
+		apihelper.WriteError(w, http.StatusNotFound, "report_not_found")
+	case errors.Is(err, ErrInvalidReportAction):
+		apihelper.WriteError(w, http.StatusBadRequest, "invalid_report_action")
+	case errors.Is(err, ErrReportAlreadyResolved):
+		apihelper.WriteError(w, http.StatusConflict, "report_already_resolved")
+
 	case errors.Is(err, ErrInvalidUserID),
 		errors.Is(err, ErrInvalidBlockedValue):
 		apihelper.WriteError(w, http.StatusBadRequest, "invalid_request")

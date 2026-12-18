@@ -23,6 +23,11 @@ func makeConversationResponse(
 
 func writeChatError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ErrConversationBlocked):
+		apihelper.WriteError(w, http.StatusForbidden, "conversation_blocked")
+	case errors.Is(err, ErrInvalidReport):
+		apihelper.WriteError(w, http.StatusBadRequest, "invalid_report")
+
 	case errors.Is(err, ErrInvalidListingID):
 		apihelper.WriteError(
 			w,

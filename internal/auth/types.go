@@ -18,6 +18,7 @@ type RefreshSession struct {
 }
 
 type RegisterInput struct {
+	ConsentVersion       string
 	FullName             string
 	Email                string
 	Password             string
@@ -65,6 +66,7 @@ type Identity struct {
 }
 
 type registerRequest struct {
+	ConsentVersion       string  `json:"consent_version"`
 	FullName             string  `json:"full_name"`
 	Email                string  `json:"email"`
 	Password             string  `json:"password"`

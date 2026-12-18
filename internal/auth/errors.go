@@ -3,6 +3,9 @@ package auth
 import "errors"
 
 var (
+	ErrConsentRequired        = errors.New("consent required")
+	ErrConsentVersionMismatch = errors.New("consent version mismatch")
+	ErrLegalUnavailable       = errors.New("legal documents unavailable")
 	// Регистрация
 	ErrFullNameRequired    = errors.New("full name is required")
 	ErrFullNameTooLong     = errors.New("full name is too long")

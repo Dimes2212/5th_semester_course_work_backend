@@ -2,6 +2,16 @@ package chat
 
 import "time"
 
+type Safety struct {
+	BlockedByMe bool `json:"blocked_by_me"`
+	CanSend     bool `json:"can_send"`
+}
+
+type createReportRequest struct {
+	MessageID *string `json:"message_id"`
+	Reason    string  `json:"reason"`
+}
+
 type Conversation struct {
 	ID                  string
 	ListingID           string

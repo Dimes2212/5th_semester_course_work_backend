@@ -67,24 +67,24 @@ func (r *Repository) IsUserActive(ctx context.Context, userID string) (bool, err
 	return active, err
 }
 
-func (r *Repository) CreateUser(ctx context.Context, fullName string, email string, PasswordHash string) (user.User, error) {
+func (r *Repository) CreateUser(ctx context.Context, fullName, email, passwordHash, consentVersion string) (user.User, error) {
 	var newUser user.User
 
 	err := r.db.QueryRow(ctx, `
-		INSERT INTO users (full_name, email, password_hash)
-		VALUES ($1, $2, $3)
-		RETURNING
-			id,
-			full_name,
-			email,
-			password_hash,
-			role,
-			avatar_key,
-			created_at,
-			updated_at,
-			deleted_at,
-			blocked_at;
-	`, fullName, email, PasswordHash).Scan(
+		WITH created_user AS (
+			INSERT INTO users (full_name, email, password_hash)
+			VALUES ($1, $2, $3)
+			RETURNING id, full_name, email, password_hash, role, avatar_key,
+			          created_at, updated_at, deleted_at, blocked_at
+		), recorded_consent AS (
+			INSERT INTO user_consents (user_id, consent_version)
+			SELECT id, $4 FROM created_user
+			RETURNING user_id
+		)
+		SELECT id, full_name, email, password_hash, role, avatar_key,
+		       created_at, updated_at, deleted_at, blocked_at
+		FROM created_user JOIN recorded_consent ON user_id = id
+	`, fullName, email, passwordHash, consentVersion).Scan(
 		&newUser.ID,
 		&newUser.FullName,
 		&newUser.Email,

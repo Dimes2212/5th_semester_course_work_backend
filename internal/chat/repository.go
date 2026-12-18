@@ -84,12 +84,22 @@ func (r *Repository) CreateOrGetConversation(
 		return Conversation{}, err
 	}
 
-	if currentListing.Status != listing.ListingStatusActive {
-		return Conversation{}, ErrConversationUnavailable
-	}
-
 	if initiatorID == currentListing.AuthorID {
 		return Conversation{}, ErrCannotStartConversationWithSelf
+	}
+
+	if err := lockUserPair(ctx, tx, initiatorID, currentListing.AuthorID); err != nil {
+		return Conversation{}, err
+	}
+	safety, err := readSafety(ctx, tx, initiatorID, currentListing.AuthorID)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if !safety.CanSend {
+		return Conversation{}, ErrConversationBlocked
+	}
+	if currentListing.Status != listing.ListingStatusActive {
+		return Conversation{}, ErrConversationUnavailable
 	}
 
 	var existingConversation Conversation
@@ -331,6 +341,14 @@ func (r *Repository) CreateMessage(ctx context.Context, conversationID string, s
 	}
 	defer tx.Rollback(ctx)
 
+	peerID, err := findConversationPeer(ctx, tx, conversationID, senderID)
+	if err != nil {
+		return Message{}, "", err
+	}
+	if err := lockUserPair(ctx, tx, senderID, peerID); err != nil {
+		return Message{}, "", err
+	}
+
 	var initiatorID string
 	var listingAuthorID string
 
@@ -356,6 +374,14 @@ func (r *Repository) CreateMessage(ctx context.Context, conversationID string, s
 	recipientID := listingAuthorID
 	if senderID == listingAuthorID {
 		recipientID = initiatorID
+	}
+
+	safety, err := readSafety(ctx, tx, senderID, recipientID)
+	if err != nil {
+		return Message{}, "", err
+	}
+	if !safety.CanSend {
+		return Message{}, "", ErrConversationBlocked
 	}
 
 	var newMessage Message

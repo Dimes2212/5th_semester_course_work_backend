@@ -16,6 +16,27 @@ type Service struct {
 	storage           *storage.Client
 }
 
+func (s *Service) GetReports(ctx context.Context) ([]ModerationReport, error) {
+	return s.repository.FindReports(ctx)
+}
+
+func (s *Service) ResolveReport(ctx context.Context, reportID, moderatorID string, action ReportAction) error {
+	if !isValidUUID(reportID) {
+		return ErrReportNotFound
+	}
+	switch action {
+	case DismissReport, RemoveReportedMessage, BlockReportedUser:
+	default:
+		return ErrInvalidReportAction
+	}
+
+	err := s.repository.ResolveReport(ctx, reportID, moderatorID, action)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrReportNotFound
+	}
+	return err
+}
+
 func NewService(repository *Repository, listingRepository *listing.Repository, storageClient *storage.Client) *Service {
 	return &Service{
 		repository:        repository,

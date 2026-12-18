@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Dimes2212/5th_semester_course_work_backend/internal/listing"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -65,14 +66,21 @@ func (r *Repository) FindAllUsers(ctx context.Context) ([]UserDetails, error) {
 }
 
 func (r *Repository) SetUserBlocked(ctx context.Context, userID string, blocked bool) (UserDetails, error) {
-
-	var updatedUser UserDetails
-
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return UserDetails{}, err
 	}
 	defer tx.Rollback(ctx)
+
+	updatedUser, err := setUserBlocked(ctx, tx, userID, blocked)
+	if err != nil {
+		return UserDetails{}, err
+	}
+	return updatedUser, tx.Commit(ctx)
+}
+
+func setUserBlocked(ctx context.Context, tx pgx.Tx, userID string, blocked bool) (UserDetails, error) {
+	var updatedUser UserDetails
 
 	switch blocked {
 	case true:
@@ -123,10 +131,6 @@ func (r *Repository) SetUserBlocked(ctx context.Context, userID string, blocked 
 			return UserDetails{}, err
 		}
 
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return UserDetails{}, err
 	}
 
 	return updatedUser, nil

@@ -22,6 +22,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := h.service.Register(r.Context(), RegisterInput{
+		ConsentVersion:       request.ConsentVersion,
 		FullName:             request.FullName,
 		Email:                request.Email,
 		Password:             request.Password,

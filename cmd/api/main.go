@@ -16,6 +16,7 @@ import (
 	"github.com/Dimes2212/5th_semester_course_work_backend/internal/auth"
 	"github.com/Dimes2212/5th_semester_course_work_backend/internal/chat"
 	"github.com/Dimes2212/5th_semester_course_work_backend/internal/health"
+	"github.com/Dimes2212/5th_semester_course_work_backend/internal/legal"
 	"github.com/Dimes2212/5th_semester_course_work_backend/internal/listing"
 	"github.com/Dimes2212/5th_semester_course_work_backend/internal/lookup"
 	"github.com/Dimes2212/5th_semester_course_work_backend/internal/ratelimit"
@@ -128,6 +129,17 @@ func main() {
 	accessTokenTTL := durationFromEnvironment("ACCESS_TOKEN_TTL", 15*time.Minute)
 	refreshTokenTTL := durationFromEnvironment("REFRESH_TOKEN_TTL", 30*24*time.Hour)
 
+	documents := legal.Documents{
+		PrivacyURL:     strings.TrimSpace(os.Getenv("LEGAL_PRIVACY_URL")),
+		ConsentURL:     strings.TrimSpace(os.Getenv("LEGAL_CONSENT_URL")),
+		ConsentVersion: strings.TrimSpace(os.Getenv("LEGAL_CONSENT_VERSION")),
+		SupportEmail:   strings.TrimSpace(os.Getenv("LEGAL_SUPPORT_EMAIL")),
+	}
+	var consentVersion string
+	if documents.Available() {
+		consentVersion = documents.ConsentVersion
+	}
+
 	// репа авторизации
 	authRepository := auth.NewRepository(db)
 
@@ -145,6 +157,7 @@ func main() {
 		jwtIssuer,
 		accessTokenTTL,
 		refreshTokenTTL,
+		consentVersion,
 	)
 
 	// ручка и мв авторизации
@@ -194,6 +207,7 @@ func main() {
 
 	//маршруты
 	router.Get("/health", healthHandler.Check)
+	router.Get("/api/v1/legal", documents.ServeHTTP)
 
 	router.Route("/api/v1/auth", func(router chi.Router) {
 		router.With(ratelimit.ByClientIP(5, 10*time.Minute)).
@@ -231,6 +245,11 @@ func main() {
 		router.Post("/api/v1/listings/{listingID}/conversations", chatHandler.CreateOrGetConversation)
 		router.Get("/api/v1/me/conversations", chatHandler.GetMyConversations)
 		router.Get("/api/v1/conversations/{conversationID}/messages", chatHandler.GetConversationMessages)
+		router.Get("/api/v1/conversations/{conversationID}/safety", chatHandler.Safety)
+		router.Put("/api/v1/conversations/{conversationID}/block", chatHandler.Safety)
+		router.Delete("/api/v1/conversations/{conversationID}/block", chatHandler.Safety)
+		router.With(ratelimit.ByUser(10, time.Minute)).
+			Post("/api/v1/conversations/{conversationID}/reports", chatHandler.ReportConversation)
 		router.With(ratelimit.ByClientIP(60, time.Minute)).Post(
 			"/api/v1/conversations/{conversationID}/messages",
 			chatHandler.CreateMessage,
@@ -242,6 +261,8 @@ func main() {
 		router.Use(authMiddleware.Authenticate)
 		router.Use(authMiddleware.RequireAdmin)
 
+		router.Get("/reports", adminHandler.GetReports)
+		router.Patch("/reports/{id}", adminHandler.ResolveReport)
 		router.Get("/users", adminHandler.GetAllUsers)
 		router.Patch(
 			"/users/{userID}/status",

@@ -130,6 +130,11 @@ func (r *Repository) DeleteByID(ctx context.Context, userID string) error {
 		return fmt.Errorf("delete user's conversations: %w", err)
 	}
 
+	_, err = tx.Exec(ctx, "DELETE FROM user_blocks WHERE blocker_id = $1 OR blocked_user_id = $1", userID)
+	if err != nil {
+		return fmt.Errorf("delete user's personal blocks: %w", err)
+	}
+
 	_, err = tx.Exec(ctx, `
 		UPDATE refresh_sessions
 		SET revoked_at = now()

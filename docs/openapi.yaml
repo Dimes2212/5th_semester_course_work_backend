@@ -36,6 +36,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/Health"
 
+  /api/v1/legal:
+    get:
+      tags: [Auth]
+      summary: Получить публичные документы и контакт поддержки
+      security: []
+      responses:
+        "200":
+          description: Активные документы и контакт
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalDocuments" }
+        "503": { $ref: "#/components/responses/LegalUnavailable" }
+
   /api/v1/auth/register:
     post:
       tags: [Auth]
@@ -53,13 +66,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthResponse"
-        "400": { $ref: "#/components/responses/BadRequest" }
+        "400":
+          description: Некорректная форма или отсутствует consent_version (consent_required)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "409":
-          description: Email уже зарегистрирован
+          description: Email занят или версия согласия устарела (consent_version_mismatch)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/LegalUnavailable" }
 
   /api/v1/auth/login:
     post:
@@ -392,6 +410,7 @@ paths:
               schema: { $ref: "#/components/schemas/Conversation" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ConversationBlocked" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: Автор объявления не может начать диалог с собой
@@ -453,6 +472,65 @@ paths:
               schema: { $ref: "#/components/schemas/Message" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ConversationBlocked" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/v1/conversations/{conversationID}/safety:
+    parameters:
+      - $ref: "#/components/parameters/ConversationID"
+    get:
+      tags: [Chats]
+      summary: Получить состояние личной блокировки для участника
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/ConversationSafety" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/conversations/{conversationID}/block:
+    parameters:
+      - $ref: "#/components/parameters/ConversationID"
+    put:
+      tags: [Chats]
+      summary: Заблокировать собеседника
+      description: Любая личная блокировка запрещает отправку сообщений и создание диалогов между парой. История и жалобы остаются доступны.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/ConversationSafety" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Chats]
+      summary: Снять собственную блокировку
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/ConversationSafety" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/conversations/{conversationID}/reports:
+    parameters:
+      - $ref: "#/components/parameters/ConversationID"
+    post:
+      tags: [Chats]
+      summary: Пожаловаться на сообщение или собеседника
+      description: Без message_id жалоба относится к собеседнику. Повтор по той же цели сохраняет одну открытую жалобу. Лимит составляет 10 запросов в минуту на пользователя.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                message_id: { type: string, format: uuid, nullable: true }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "204": { description: Жалоба принята }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
@@ -468,6 +546,54 @@ paths:
       responses:
         "101": { description: WebSocket соединение установлено }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/admin/reports:
+    get:
+      tags: [Admin]
+      summary: Получить до 50 открытых жалоб на чат
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Очередь в порядке от старых жалоб к новым
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ModerationReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/admin/reports/{id}:
+    patch:
+      tags: [Admin]
+      summary: Принять решение по жалобе
+      description: Удаление сообщения заменяет текст в истории и превью. Блокировка аккаунта отзывает его refresh-сессии.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [dismiss, remove_message, block_user] }
+      responses:
+        "204": { description: Решение применено }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Жалоба уже обработана (report_already_resolved)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/v1/admin/users:
     get:
@@ -582,6 +708,26 @@ components:
       schema: { type: string, format: uuid }
 
   responses:
+    LegalUnavailable:
+      description: Документы не опубликованы (legal_unavailable)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ConversationBlocked:
+      description: Один из участников заблокировал другого (conversation_blocked)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ConversationSafety:
+      description: Возможность отправки сообщений для текущего участника
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [blocked_by_me, can_send]
+            properties:
+              blocked_by_me: { type: boolean }
+              can_send: { type: boolean }
     BadRequest:
       description: Невалидный запрос
       content:
@@ -636,15 +782,34 @@ components:
       type: string
       enum: [active, resolved, archived]
 
+    LegalDocuments:
+      type: object
+      required: [privacy_url, consent_url, consent_version, support_email]
+      properties:
+        privacy_url: { type: string, format: uri }
+        consent_url: { type: string, format: uri }
+        consent_version: { type: string }
+        support_email: { type: string, format: email }
+    ModerationReport:
+      type: object
+      required: [id, kind, reason, target_user_id]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [user, message] }
+        reason: { type: string }
+        excerpt: { type: string, nullable: true, maxLength: 2000, description: Полный текст сообщения из жалобы или null для жалобы на пользователя }
+        target_user_id: { type: string, format: uuid }
+        target_user_name: { type: string, nullable: true }
     RegisterRequest:
       type: object
-      required: [full_name, email, password, password_confirmation]
+      required: [full_name, email, password, password_confirmation, consent_version]
       properties:
         full_name: { type: string, maxLength: 100 }
         email: { type: string, format: email, maxLength: 255 }
         password: { type: string, format: password, minLength: 8, maxLength: 72 }
         password_confirmation: { type: string, format: password }
         device_name: { type: string, nullable: true, maxLength: 100 }
+        consent_version: { type: string }
     LoginRequest:
       type: object
       required: [email, password]

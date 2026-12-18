@@ -19,6 +19,7 @@ import (
 const passwordHashCost = 12
 
 type Service struct {
+	consentVersion  string
 	repository      *Repository
 	jwtSecret       string
 	jwtIssuer       string
@@ -32,8 +33,10 @@ func NewService(
 	jwtIssuer string,
 	accessTokenTTL time.Duration,
 	refreshTokenTTL time.Duration,
+	consentVersion string,
 ) *Service {
 	return &Service{
+		consentVersion:  consentVersion,
 		repository:      repository,
 		jwtSecret:       jwtSecret,
 		jwtIssuer:       jwtIssuer,
@@ -43,6 +46,16 @@ func NewService(
 }
 
 func (s *Service) Register(ctx context.Context, input RegisterInput) (AuthResult, error) {
+	if strings.TrimSpace(input.ConsentVersion) == "" {
+		return AuthResult{}, ErrConsentRequired
+	}
+	if s.consentVersion == "" {
+		return AuthResult{}, ErrLegalUnavailable
+	}
+	if input.ConsentVersion != s.consentVersion {
+		return AuthResult{}, ErrConsentVersionMismatch
+	}
+
 	input, err := validateRegisterInput(input)
 	if err != nil {
 		return AuthResult{}, err
@@ -53,7 +66,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (AuthResult
 		return AuthResult{}, fmt.Errorf("hash password: %w", err)
 	}
 
-	createdUser, err := s.repository.CreateUser(ctx, input.FullName, input.Email, string(passwordHash))
+	createdUser, err := s.repository.CreateUser(ctx, input.FullName, input.Email, string(passwordHash), s.consentVersion)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
