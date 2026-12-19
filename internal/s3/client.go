@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -91,4 +92,47 @@ func (c *Client) DeleteObject(ctx context.Context, objectKey string) error {
 	}
 
 	return nil
+}
+
+func (c *Client) PurgeObjectVersions(ctx context.Context, key string, matchPrefix bool) error {
+	if key == "" || (matchPrefix && !strings.HasSuffix(key, "/")) {
+		return errors.New("invalid storage cleanup target")
+	}
+
+	listCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var versions, markers []minio.ObjectInfo
+	for object := range c.s3.ListObjects(listCtx, c.bucket, minio.ListObjectsOptions{
+		Prefix: key, Recursive: true, WithVersions: true,
+	}) {
+		if object.Err != nil {
+			return fmt.Errorf("list storage versions: %s", minio.ToErrorResponse(object.Err).Code)
+		}
+		if !strings.HasPrefix(object.Key, key) || (!matchPrefix && object.Key != key) {
+			continue
+		}
+		if object.VersionID == "" {
+			return errors.New("storage did not return a version ID")
+		}
+		if object.IsDeleteMarker {
+			markers = append(markers, object)
+		} else {
+			versions = append(versions, object)
+		}
+	}
+
+	// Remove older versions first and keep delete markers until all data is gone.
+	for _, objects := range [][]minio.ObjectInfo{versions, markers} {
+		for i := len(objects) - 1; i >= 0; i-- {
+			object := objects[i]
+			err := c.s3.RemoveObject(ctx, c.bucket, object.Key, minio.RemoveObjectOptions{VersionID: object.VersionID})
+			if err != nil {
+				code := minio.ToErrorResponse(err).Code
+				if code != "NoSuchVersion" && code != "NoSuchKey" {
+					return fmt.Errorf("delete storage version: %s", code)
+				}
+			}
+		}
+	}
+	return ctx.Err()
 }

@@ -130,10 +130,8 @@ func main() {
 	refreshTokenTTL := durationFromEnvironment("REFRESH_TOKEN_TTL", 30*24*time.Hour)
 
 	documents := legal.Documents{
-		PrivacyURL:     strings.TrimSpace(os.Getenv("LEGAL_PRIVACY_URL")),
-		ConsentURL:     strings.TrimSpace(os.Getenv("LEGAL_CONSENT_URL")),
-		ConsentVersion: strings.TrimSpace(os.Getenv("LEGAL_CONSENT_VERSION")),
-		SupportEmail:   strings.TrimSpace(os.Getenv("LEGAL_SUPPORT_EMAIL")),
+		ConsentVersion: "2.0",
+		SupportEmail:   "dmitrijradulov6650@gmail.com",
 	}
 	var consentVersion string
 	if documents.Available() {
@@ -166,6 +164,7 @@ func main() {
 
 	// профиль пользователя
 	userRepository := user.NewRepository(db)
+	go user.RunDeletedAccountCleanup(ctx, userRepository, objectStorage)
 	userService := user.NewService(userRepository)
 	userHandler := user.NewHandler(userService)
 
